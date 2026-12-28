@@ -1,5 +1,6 @@
 package flower_backend.service;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -12,15 +13,14 @@ import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
 import java.awt.*;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.Iterator;
 import java.util.Set;
 import java.util.UUID;
 
 @Service
+@RequiredArgsConstructor
 public class ImageUploadOptimizationService {
 
     private static final long MAX_FILE_SIZE_BYTES = 5L * 1024 * 1024; // 5MB
@@ -28,6 +28,8 @@ public class ImageUploadOptimizationService {
     private static final Set<String> ALLOWED_MIME_TYPES = Set.of(
             "image/jpeg", "image/jpg", "image/png", "image/webp"
     );
+
+    private final CloudinaryService cloudinaryService;
 
     public String storeAndOptimizeImage(MultipartFile file, String subFolder) {
         if (file == null || file.isEmpty()) {
@@ -60,16 +62,20 @@ public class ImageUploadOptimizationService {
             g2d.drawImage(resized, 0, 0, null);
             g2d.dispose();
 
-            String safeFolder = subFolder.replaceAll("[^a-zA-Z0-9_-]", "");
-            Path uploadDir = Paths.get("uploads", safeFolder);
-            Files.createDirectories(uploadDir);
-
+            String safeFolder = (subFolder == null ? "" : subFolder).replaceAll("[^a-zA-Z0-9_-]", "");
+            if (safeFolder.isEmpty()) {
+                safeFolder = "storefront";
+            }
             String fileName = UUID.randomUUID() + ".jpg";
-            Path targetPath = uploadDir.resolve(fileName);
 
+            // Nén JPEG trực tiếp trong bộ nhớ (không ghi xuống ổ đĩa tạm của Render)
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
             Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpg");
+            if (!writers.hasNext()) {
+                throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Máy chủ không hỗ trợ nén ảnh JPEG.");
+            }
             ImageWriter writer = writers.next();
-            try (ImageOutputStream ios = ImageIO.createImageOutputStream(targetPath.toFile())) {
+            try (ImageOutputStream ios = ImageIO.createImageOutputStream(baos)) {
                 writer.setOutput(ios);
                 ImageWriteParam param = writer.getDefaultWriteParam();
                 if (param.canWriteCompressed()) {
@@ -77,13 +83,18 @@ public class ImageUploadOptimizationService {
                     param.setCompressionQuality(0.84f); // Nén 84% giữ độ nét cao & giảm ~65% dung lượng
                 }
                 writer.write(null, new IIOImage(rgbImage, null, null), param);
+                ios.flush();
             } finally {
                 writer.dispose();
             }
 
-            return "/uploads/" + safeFolder + "/" + fileName;
+            return cloudinaryService.uploadBytes(baos.toByteArray(), fileName, "image/jpeg", "do-florist/" + safeFolder);
         } catch (ResponseStatusException e) {
             throw e;
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        } catch (IllegalStateException e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, e.getMessage());
         } catch (IOException e) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể xử lý và lưu hình ảnh.");
         }

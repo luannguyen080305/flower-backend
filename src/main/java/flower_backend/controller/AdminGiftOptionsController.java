@@ -2,6 +2,7 @@ package flower_backend.controller;
 
 import flower_backend.entity.*;
 import flower_backend.repository.*;
+import flower_backend.service.CloudinaryService;
 import lombok.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -10,11 +11,8 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
-import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
-import java.io.IOException;
 import java.math.BigDecimal;
-import java.nio.file.*;
 import java.util.*;
 
 @RestController
@@ -27,11 +25,12 @@ public class AdminGiftOptionsController {
     private final ProductVariantRepository variantRepository;
     private final ProductAddonRepository addonRepository;
     private final GreetingTemplateRepository greetingRepository;
+    private final CloudinaryService cloudinaryService;
 
     private static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024; // 5MB
     private static final Set<String> ALLOWED_EXT = Set.of(".jpg", ".jpeg", ".png", ".webp");
 
-    // ==================== 0. UPLOAD ẢNH TỪ MÁY TÍNH ====================
+    // ==================== 0. UPLOAD ẢNH LÊN CLOUDINARY ====================
 
     @PostMapping(value = "/upload-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<UploadImageResponse> uploadImage(@RequestParam("file") MultipartFile file) {
@@ -55,21 +54,12 @@ public class AdminGiftOptionsController {
         }
 
         try {
-            Path uploadDir = Paths.get("uploads", "gift-options").toAbsolutePath().normalize();
-            Files.createDirectories(uploadDir);
-
-            String savedFilename = UUID.randomUUID() + ext;
-            Path targetPath = uploadDir.resolve(savedFilename).normalize();
-            Files.copy(file.getInputStream(), targetPath, StandardCopyOption.REPLACE_EXISTING);
-
-            String publicUrl = ServletUriComponentsBuilder.fromCurrentContextPath()
-                    .path("/api/storefront/products/images/")
-                    .path(savedFilename)
-                    .toUriString();
-
+            String publicUrl = cloudinaryService.uploadImage(file, "do-florist/gift-options");
             return ResponseEntity.ok(new UploadImageResponse(publicUrl));
-        } catch (IOException e) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể lưu tệp ảnh lên máy chủ.");
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể tải ảnh lên Cloudinary: " + e.getMessage());
         }
     }
 

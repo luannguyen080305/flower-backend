@@ -1,5 +1,6 @@
 package flower_backend.service;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -12,16 +13,15 @@ import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
 import java.awt.*;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.Iterator;
 import java.util.Set;
 import java.util.UUID;
 
 @Service
+@RequiredArgsConstructor
 public class ImageCompressionService {
 
     private static final long MAX_FILE_SIZE = 10L * 1024 * 1024; // 10MB
@@ -30,6 +30,8 @@ public class ImageCompressionService {
     );
     private static final int MAX_WIDTH = 1280;
     private static final float JPEG_QUALITY = 0.82f;
+
+    private final CloudinaryService cloudinaryService;
 
     public String validateCompressAndSave(MultipartFile file, String orderCode) {
         if (file == null || file.isEmpty()) {
@@ -70,16 +72,14 @@ public class ImageCompressionService {
             g2d.drawImage(originalImage, 0, 0, targetW, targetH, null);
             g2d.dispose();
 
-            // Lưu file đã nén vào thư mục uploads/previews
-            Path uploadDir = Paths.get("uploads", "previews");
-            Files.createDirectories(uploadDir);
-
-            String fileName = orderCode + "_" + UUID.randomUUID().toString().substring(0, 8) + ".jpg";
-            Path targetPath = uploadDir.resolve(fileName);
-
+            // Nén JPEG trực tiếp trong bộ nhớ (không ghi xuống ổ đĩa tạm của Render)
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
             Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpg");
+            if (!writers.hasNext()) {
+                throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Máy chủ không hỗ trợ nén ảnh JPEG.");
+            }
             ImageWriter writer = writers.next();
-            try (ImageOutputStream ios = ImageIO.createImageOutputStream(targetPath.toFile())) {
+            try (ImageOutputStream ios = ImageIO.createImageOutputStream(baos)) {
                 writer.setOutput(ios);
                 ImageWriteParam param = writer.getDefaultWriteParam();
                 if (param.canWriteCompressed()) {
@@ -87,16 +87,28 @@ public class ImageCompressionService {
                     param.setCompressionQuality(JPEG_QUALITY);
                 }
                 writer.write(null, new IIOImage(rgbImage, null, null), param);
+                ios.flush();
             } finally {
                 writer.dispose();
             }
 
-            return "/uploads/previews/" + fileName;
+            String safePrefix = (orderCode == null || orderCode.isBlank())
+                    ? "IMG"
+                    : orderCode.replaceAll("[^a-zA-Z0-9_-]", "");
+            if (safePrefix.isEmpty()) {
+                safePrefix = "IMG";
+            }
+            String fileName = safePrefix + "_" + UUID.randomUUID().toString().substring(0, 8) + ".jpg";
+
+            return cloudinaryService.uploadBytes(baos.toByteArray(), fileName, "image/jpeg", "do-florist/previews");
         } catch (ResponseStatusException ex) {
             throw ex;
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        } catch (IllegalStateException ex) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, ex.getMessage());
         } catch (IOException ex) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Lỗi xử lý và nén ảnh trên máy chủ.");
         }
     }
-
 }

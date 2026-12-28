@@ -4,17 +4,15 @@ import flower_backend.entity.Order;
 import flower_backend.entity.Product;
 import flower_backend.repository.OrderRepository;
 import flower_backend.repository.ProductRepository;
+import flower_backend.service.CloudinaryService;
 import flower_backend.service.OrderService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.IOException;
-import java.nio.file.*;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/admin")
@@ -24,6 +22,7 @@ public class AdminController {
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
     private final OrderService orderService;
+    private final CloudinaryService cloudinaryService;
 
     // Lấy danh sách đơn sắp xếp theo giờ giao gấp (SLA) cho bảng Kanban
     @GetMapping("/orders")
@@ -46,32 +45,13 @@ public class AdminController {
         }).orElse(ResponseEntity.notFound().build());
     }
 
-    // Upload file ảnh thực tế (dùng chung cho Sản phẩm & Ảnh Florist duyệt hoa)
-//    @PostMapping("/upload")
-    ////    public ResponseEntity> uploadImage(@RequestParam("file") MultipartFile file) throws IOException {
-    ////        Path uploadPath = Paths.get("uploads");
-    ////        if (!Files.exists(uploadPath)) {
-    ////            Files.createDirectories(uploadPath);
-    ////        }
-    ////        String fileName = UUID.randomUUID() + "_" + file.getOriginalFilename();
-    ////        Files.copy(file.getInputStream(), uploadPath.resolve(fileName), StandardCopyOption.REPLACE_EXISTING);
-    ////
-    ////        String fileUrl = "http://localhost:8081/uploads/" + fileName;
-    ////        return ResponseEntity.ok(Map.of("url", fileUrl));
-    ////    }
-// Upload file ảnh thực tế (dùng chung cho Sản phẩm & Ảnh Florist duyệt hoa)
+    // Upload file ảnh thực tế lên Cloudinary (dùng chung cho Sản phẩm & Ảnh Florist duyệt hoa)
     @PostMapping("/upload")
-    public Map<String, String> uploadImage(@RequestParam("file") MultipartFile file) throws IOException {
-        Path uploadPath = Paths.get("uploads");
-        if (!Files.exists(uploadPath)) {
-            Files.createDirectories(uploadPath);
-        }
-        String fileName = UUID.randomUUID() + "_" + file.getOriginalFilename();
-        Files.copy(file.getInputStream(), uploadPath.resolve(fileName), StandardCopyOption.REPLACE_EXISTING);
-
-        String fileUrl = "http://localhost:8081/uploads/" + fileName;
+    public Map<String, String> uploadImage(@RequestParam("file") MultipartFile file) {
+        String fileUrl = cloudinaryService.uploadImage(file, "do-florist/uploads");
         return Map.of("url", fileUrl);
     }
+
     // Florist gắn ảnh duyệt vào đơn hàng
     @PostMapping("/orders/{id}/preview")
     public ResponseEntity<Order> attachOrderPreview(@PathVariable Long id, @RequestBody Map<String, String> body) {
