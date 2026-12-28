@@ -30,53 +30,46 @@ public class AuthController {
     private final UserManagementService userManagementService;
 
     @PostMapping("/send-otp")
-    public ResponseEntity<?> sendOtp(@RequestBody Map<String, String> body) {
-        String email = body.get("email");
-        String phone = body.get("phone");
-
-        if (email == null || email.isBlank() || !email.contains("@")) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Vui lòng nhập địa chỉ Gmail hợp lệ."));
-        }
-
-        if (userRepository.existsByEmail(email.trim())) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Địa chỉ Gmail này đã được đăng ký tài khoản."));
-        }
-
-        if (phone != null && !phone.isBlank() && userRepository.existsByPhone(phone.trim())) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Số điện thoại này đã được đăng ký."));
-        }
-
-        try {
-            otpService.generateAndSendOtp(email.trim());
-            return ResponseEntity.ok(Map.of("message", "Đã gửi mã OTP 6 số tới Gmail của bạn."));
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+    public ResponseEntity<?> sendOtp(@RequestBody(required = false) Map<String, String> body) {
+        return ResponseEntity.status(410).body(Map.of(
+                "message", "Đăng ký tài khoản hiện không cần mã OTP. Vui lòng tải lại trang để đăng ký trực tiếp."
+        ));
     }
 
     @PostMapping("/register")
     public ResponseEntity<?> register(@RequestBody RegisterRequest req) {
-        if (req.getFullName() == null || req.getPhone() == null || req.getEmail() == null || req.getPassword() == null) {
+        if (req.getFullName() == null || req.getFullName().isBlank()
+                || req.getPhone() == null || req.getPhone().isBlank()
+                || req.getEmail() == null || req.getEmail().isBlank()
+                || req.getPassword() == null || req.getPassword().isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("message", "Vui lòng nhập đầy đủ họ tên, SĐT, Gmail và mật khẩu."));
         }
 
-        if (userRepository.existsByPhone(req.getPhone().trim())) {
+        String fullName = req.getFullName().trim();
+        String phone = req.getPhone().trim();
+        String email = req.getEmail().trim().toLowerCase();
+
+        if (!email.contains("@")) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Vui lòng nhập địa chỉ Gmail hợp lệ."));
+        }
+
+        if (req.getPassword().length() < 6) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Mật khẩu phải có ít nhất 6 ký tự."));
+        }
+
+        if (userRepository.existsByPhone(phone)) {
             return ResponseEntity.badRequest().body(Map.of("message", "Số điện thoại này đã được đăng ký."));
         }
 
-        if (userRepository.existsByEmail(req.getEmail().trim())) {
+        if (userRepository.existsByEmail(email)) {
             return ResponseEntity.badRequest().body(Map.of("message", "Địa chỉ Gmail này đã được sử dụng."));
-        }
-
-        if (!otpService.verifyOtp(req.getEmail(), req.getOtp())) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Mã OTP không chính xác hoặc đã hết hạn."));
         }
 
         // Chỉ khởi tạo tài khoản Khách hàng (CUSTOMER)
         User newUser = User.builder()
-                .fullName(req.getFullName().trim())
-                .phone(req.getPhone().trim())
-                .email(req.getEmail().trim().toLowerCase())
+                .fullName(fullName)
+                .phone(phone)
+                .email(email)
                 .passwordHash(passwordEncoder.encode(req.getPassword()))
                 .role(User.Role.CUSTOMER)
                 .membershipTier(User.MembershipTier.STANDARD)
@@ -231,7 +224,7 @@ public class AuthController {
         private String phone;
         private String email;
         private String password;
-        private String otp;
+        private String otp; // giữ tùy chọn để tương thích tạm nếu trình duyệt còn cache cũ
     }
 
     @Data
